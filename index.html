@@ -3,112 +3,233 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="version" content="2">
 <title>Tide of the Forgotten</title>
 <style>
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:#050b14;color:#cfe3ee;font:15px/1.4 system-ui,sans-serif}
-body{display:flex;flex-direction:column}
-header{display:flex;flex-wrap:wrap;gap:.6rem 1rem;align-items:center;justify-content:space-between;padding:.6rem 1rem}
+body{display:flex;flex-direction:column;overflow:hidden}
+header{display:flex;flex-wrap:wrap;gap:.4rem .8rem;align-items:center;justify-content:space-between;padding:.5rem .8rem}
 h1{font-size:1.05rem;margin:0;font-weight:600;letter-spacing:.04em}
-.modes button,.shelf span{font:inherit;color:inherit;background:#0d1d2e;border:1px solid #27465f;border-radius:999px;padding:.3rem .8rem;margin-left:.3rem}
-.modes button{cursor:pointer}
-.modes button[aria-pressed=true]{background:#f3d27a;color:#201803;border-color:#f3d27a}
-.modes button:focus-visible{outline:2px solid #fff;outline-offset:2px}
-.shelf span{opacity:.45}.shelf span.got{opacity:1;background:#f3d27a;color:#201803;border-color:#f3d27a}
+.bar{display:flex;flex-wrap:wrap;gap:.3rem;align-items:center}
+button{font:inherit;color:inherit;background:#0d1d2e;border:1px solid #27465f;border-radius:999px;padding:.3rem .8rem;cursor:pointer}
+button:hover{border-color:#5d8aa8}
+button[aria-pressed=true]{background:#f3d27a;color:#201803;border-color:#f3d27a}
+button:focus-visible,canvas:focus-visible{outline:2px solid #fff;outline-offset:2px}
+#tideinfo{padding:.3rem .8rem;border:1px solid #27465f;border-radius:999px;background:#0a1626}
 main{flex:1;position:relative;min-height:0}
-canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair;display:block}
-#msg{position:absolute;left:0;right:0;bottom:.8rem;text-align:center;pointer-events:none;text-shadow:0 0 8px #000}
-footer{padding:.4rem 1rem;font-size:.8rem;opacity:.7;text-align:center}
+canvas#c{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair;display:block}
+#hud{position:absolute;left:0;right:0;bottom:.6rem;text-align:center;pointer-events:none;padding:0 .8rem;text-shadow:0 0 8px #000,0 0 3px #000}
+#story{max-width:34rem;margin:0 auto .4rem;font-size:1.02rem;color:#f6e3ab;min-height:1.4em}
+#story b{color:#fff}
+#msg{opacity:.85}
+#next{pointer-events:auto;margin-top:.5rem;background:#f3d27a;color:#201803;border-color:#f3d27a;font-weight:600}
+#panel{position:absolute;inset:.5rem;background:rgba(5,11,20,.96);border:1px solid #27465f;border-radius:14px;padding:.8rem;overflow:auto;z-index:5}
+#panel[hidden]{display:none}
+#panel h2{margin:0 0 .6rem;font-size:1rem;font-weight:600}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:.6rem}
+.card{border:1px solid #1d3550;border-radius:10px;padding:.5rem;display:flex;gap:.6rem;background:#08121f}
+.card canvas{flex:none;width:64px;height:64px;background:#0a1626;border-radius:8px}
+.card.lock{opacity:.5}
+.card small{display:block;opacity:.85;font-size:.78rem}
+.card strong{color:#f3d27a}
+.card.lock strong{color:#8aa}
+footer{padding:.3rem 1rem;font-size:.75rem;opacity:.6;text-align:center}
+@media (max-width:560px){h1{font-size:.95rem}button{padding:.3rem .6rem}#story{font-size:.92rem}footer{display:none}}
 </style>
 </head>
 <body>
 <header>
 <h1>Tide of the Forgotten</h1>
-<div class="shelf" id="shelf" aria-live="polite"></div>
-<div class="modes" role="group" aria-label="Mode">
+<div class="bar"><span id="tideinfo" aria-live="polite">Tide 1</span>
+<button id="shelfBtn" aria-expanded="false" aria-controls="panel">Shelf 0/13</button>
+<button id="muteBtn" aria-pressed="false" title="Toggle chime">Sound on</button></div>
+<div class="bar modes" role="group" aria-label="Mode">
 <button data-m="calm" aria-pressed="false">Calm</button><button data-m="drift" aria-pressed="true">Drift</button><button data-m="storm" aria-pressed="false">Storm</button>
 </div>
 </header>
-<main><canvas id="c" tabindex="0" aria-label="Tide of particles. Move the beam with pointer, touch or arrow keys to find lost things."></canvas><div id="msg"></div></main>
-<footer>Seed LB-001 · transformation: liquefaction</footer>
+<main>
+<canvas id="c" tabindex="0" aria-label="Tide of particles. Move the beam with pointer, touch or arrow keys and hold it over a faint cloud to condense a lost thing."></canvas>
+<div id="hud"><div id="story" aria-live="polite"></div><div id="msg"></div><button id="next" hidden>Call the next tide</button></div>
+<section id="panel" hidden aria-label="Shelf of returned things"><h2>The Shelf <button id="clearBtn" style="font-size:.75rem;margin-left:.5rem">Clear shelf</button> <button id="closeBtn" style="font-size:.75rem">Close</button></h2><div id="grid"></div></section>
+</main>
+<footer>Hold the beam over a drifting cloud until it condenses. Arrow keys move the beam. R resets the tide, 1-3 change mode, S opens the shelf. · Seed LB-001</footer>
 <script>
 (function(){
-var cv=document.getElementById('c'),ctx=cv.getContext('2d'),msg=document.getElementById('msg'),shelf=document.getElementById('shelf');
-var reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+var cv=document.getElementById('c'),ctx=cv.getContext('2d'),msg=document.getElementById('msg'),story=document.getElementById('story'),
+ tideinfo=document.getElementById('tideinfo'),shelfBtn=document.getElementById('shelfBtn'),muteBtn=document.getElementById('muteBtn'),
+ panel=document.getElementById('panel'),grid=document.getElementById('grid'),nextBtn=document.getElementById('next');
+var mq=matchMedia('(prefers-reduced-motion: reduce)'),reduce=mq.matches;
+if(mq.addEventListener)mq.addEventListener('change',function(e){reduce=e.matches});
+var params=new URLSearchParams(location.search);
+// r = rarity 1 common .. 3 rare. Each path is hand-drawn in a 100x100 box.
 var DEF=[
- {n:'umbrella',d:'M10 55 Q50 -5 90 55 Q78 46 70 55 Q60 46 50 55 Q40 46 30 55 Q22 46 10 55 M50 55 L50 85 Q50 94 42 92'},
- {n:'key',d:'M30 50 m-16 0 a16 16 0 1 0 32 0 a16 16 0 1 0 -32 0 M46 50 L92 50 M78 50 L78 66 M90 50 L90 62'},
- {n:'glove',d:'M30 92 L30 62 L18 42 Q16 36 22 36 L34 50 L34 20 Q34 14 40 14 Q46 14 46 20 L46 42 L48 16 Q48 10 54 10 Q60 10 60 16 L60 42 L64 22 Q65 16 71 17 Q76 19 74 25 L70 46 L80 38 Q86 36 88 42 Q88 58 74 68 L70 92 Z'},
- {n:'glasses',d:'M44 50 a18 18 0 1 0 -36 0 a18 18 0 1 0 36 0 M92 50 a18 18 0 1 0 -36 0 a18 18 0 1 0 36 0 M44 46 Q50 40 56 46 M8 46 L2 32 M92 46 L98 32'}
+ {n:'umbrella',r:1,d:'M10 55 Q50 -5 90 55 Q78 46 70 55 Q60 46 50 55 Q40 46 30 55 Q22 46 10 55 M50 55 L50 85 Q50 94 42 92',s:'Left on a 7:42 tram by a woman who decided, halfway to work, that the rain had stopped. It had not.'},
+ {n:'key',r:1,d:'M30 50 m-16 0 a16 16 0 1 0 32 0 a16 16 0 1 0 -32 0 M46 50 L92 50 M78 50 L78 66 M90 50 L90 62',s:'It opened a garden gate nobody uses now. Its owner still checks their pockets for it.'},
+ {n:'glove',r:1,d:'M30 92 L30 62 L18 42 Q16 36 22 36 L34 50 L34 20 Q34 14 40 14 Q46 14 46 20 L46 42 L48 16 Q48 10 54 10 Q60 10 60 16 L60 42 L64 22 Q65 16 71 17 Q76 19 74 25 L70 46 L80 38 Q86 36 88 42 Q88 58 74 68 L70 92 Z',s:'One brown glove, set on a railing by a stranger so its owner could find it. Nobody came back, until now.'},
+ {n:'glasses',r:1,d:'M44 50 a18 18 0 1 0 -36 0 a18 18 0 1 0 36 0 M92 50 a18 18 0 1 0 -36 0 a18 18 0 1 0 36 0 M44 46 Q50 40 56 46 M8 46 L2 32 M92 46 L98 32',s:'Lost on the last page of a very long novel. The reader finished it from memory.'},
+ {n:'teacup',r:2,d:'M18 40 L72 40 Q72 78 45 78 Q18 78 18 40 M72 48 Q90 48 88 60 Q86 70 70 68 M10 88 L82 88 M34 30 Q30 22 36 16 M48 30 Q44 22 50 16',s:'Forgotten on a windowsill the morning the family moved. The tea went cold; the cup kept the warmth.'},
+ {n:'boot',r:2,d:'M34 12 L34 62 L18 70 Q10 74 12 84 L78 84 Q90 84 88 72 Q86 62 62 58 L58 12 Z M34 30 L58 30',s:'Kicked off at the edge of a pond one July by a child who is now a grandparent.'},
+ {n:'kite',r:2,d:'M50 6 L78 40 L50 76 L22 40 Z M50 6 L50 76 M22 40 L78 40 M50 76 Q40 86 52 90 Q62 94 54 98',s:'Slipped its string at the harbor fair and has been rehearsing the wind ever since.'},
+ {n:'balloon',r:2,d:'M50 10 Q80 10 78 38 Q76 62 50 70 Q24 62 22 38 Q20 10 50 10 M50 70 L46 78 L54 78 Z M50 78 Q40 88 56 94',s:'Bought for a birthday, released for a wish. The wish was small and it came true.'},
+ {n:'music note',r:2,d:'M36 76 m-14 0 a14 10 -20 1 0 28 0 a14 10 -20 1 0 -28 0 M50 74 L50 18 L82 10 L82 62 M82 62 m-14 0 a14 10 -20 1 0 28 0 a14 10 -20 1 0 -28 0 M50 30 L82 22',s:'A tune hummed once in a stairwell and never written down, until the tide kept it.'},
+ {n:'compass',r:3,d:'M50 50 m-38 0 a38 38 0 1 0 76 0 a38 38 0 1 0 -76 0 M50 22 L58 50 L50 78 L42 50 Z M50 12 L50 18 M50 82 L50 88',s:'Its needle points not north but toward whatever you miss most.'},
+ {n:'lantern',r:3,d:'M40 14 Q50 4 60 14 M30 22 L70 22 M34 22 L28 78 L72 78 L66 22 M28 78 L24 88 L76 88 L72 78 M50 40 Q42 52 50 62 Q58 52 50 40 M50 14 L50 22',s:'Carried by a night ferryman who always left one lamp lit for whoever was late.'},
+ {n:'pocket watch',r:3,d:'M50 58 m-30 0 a30 30 0 1 0 60 0 a30 30 0 1 0 -60 0 M50 58 L50 40 M50 58 L64 66 M44 28 L44 18 L56 18 L56 28 M50 18 L50 8',s:'Stopped at 4:17, the minute its owner stopped worrying about the time.'},
+ {n:'ring',r:3,d:'M50 68 m-24 0 a24 24 0 1 0 48 0 a24 24 0 1 0 -48 0 M36 44 L42 28 L58 28 L64 44 M42 28 L50 38 L58 28 M50 38 L50 44',s:'Slipped from a finger in cold water. The stone still holds a little of that summer.'}
 ];
-var MODES={calm:{r:1.5,flow:.6,drift:0,need:.7},drift:{r:1.1,flow:1,drift:.15,need:.8},storm:{r:.8,flow:1.7,drift:.6,need:.85}};
-var mode='drift',W=0,H=0,dpr=1,S=100,t=0,items=[],amb=[],beam={x:0,y:0,on:false},done=0,won=false;
-function sample(d){var o=document.createElement('canvas');o.width=o.height=100;var g=o.getContext('2d');g.lineWidth=5;g.lineCap='round';g.lineJoin='round';g.strokeStyle='#fff';g.stroke(new Path2D(d));
+var TOTAL=DEF.length;
+document.getElementById('shelfBtn').textContent='Shelf 0/'+TOTAL;
+var MODES={calm:{r:1.4,flow:.5,drift:0,hold:1.2},drift:{r:1.1,flow:.9,drift:.5,hold:1.8},storm:{r:.85,flow:1.6,drift:1,hold:2.4}};
+var KEY='tide-forgotten-v2';
+var save={found:{},tide:1,mute:false};
+try{var raw=JSON.parse(localStorage.getItem(KEY));if(raw&&typeof raw==='object'){save.found=raw.found||{};save.tide=raw.tide|0||1;save.mute=!!raw.mute}}catch(e){}
+function persist(){try{localStorage.setItem(KEY,JSON.stringify(save))}catch(e){}}
+var mode='drift',W=0,H=0,dpr=1,S=160,t=0,items=[],amb=[],fx=[],beam={x:0,y:0,on:false},cleared=false,tide=save.tide;
+var ambN=Math.min(4000,Math.max(0,parseInt(params.get('amb'),10)||700)),guard=params.get('guard')!=='0',ema=16.7,slow=0,fps=60,lastProgress=0;
+var shapeCache={};
+function sample(d){if(shapeCache[d])return shapeCache[d];var o=document.createElement('canvas');o.width=o.height=100;var g=o.getContext('2d');g.lineWidth=6;g.lineCap='round';g.lineJoin='round';g.strokeStyle='#fff';g.stroke(new Path2D(d));
  var im=g.getImageData(0,0,100,100).data,p=[];for(var y=0;y<100;y+=2)for(var x=0;x<100;x+=2)if(im[(y*100+x)*4+3]>128)p.push([x-50,y-50]);
- for(var i=p.length-1;i>0;i--){var j=Math.random()*(i+1)|0,q=p[i];p[i]=p[j];p[j]=q}return p.slice(0,380)}
-function init(){
- items=DEF.map(function(it,k){var pts=sample(it.d);return{name:it.n,cx:0,cy:0,vx:0,vy:0,ph:Math.random()*9,c:0,got:false,
-  p:pts.map(function(o){return{ox:o[0],oy:o[1],x:Math.random()*600,y:Math.random()*600,vx:0,vy:0,k:k}})}});
- amb=[];for(var i=0;i<500;i++)amb.push({x:Math.random()*600,y:Math.random()*600,vx:0,vy:0});
- shelf.innerHTML='';items.forEach(function(it){var s=document.createElement('span');s.textContent=it.name;it.el=s;shelf.appendChild(s)});
- layout(true);say('Sweep the beam through the tide. Something forgotten is dissolving here.');
+ for(var i=p.length-1;i>0;i--){var j=Math.random()*(i+1)|0,q=p[i];p[i]=p[j];p[j]=q}return shapeCache[d]=p.slice(0,340)}
+function rnd(a){return a[Math.random()*a.length|0]}
+function shuffle(a){for(var i=a.length-1;i>0;i--){var j=Math.random()*(i+1)|0,q=a[i];a[i]=a[j];a[j]=q}return a}
+function pick(){
+ var n=Math.min(5,2+tide),fr=Math.min(3,tide);
+ var pool=DEF.filter(function(x){return x.r<=fr});
+ var feat=shuffle(pool.filter(function(x){return x.r===fr}).sort(function(a,b){return (save.found[a.n]?1:0)-(save.found[b.n]?1:0)}).slice(0,3))[0]||pool[0];
+ var rest=shuffle(pool.filter(function(x){return x!==feat})).sort(function(a,b){return (save.found[a.n]?1:0)-(save.found[b.n]?1:0)}).slice(0,n-1);
+ return [feat].concat(rest);
 }
-function layout(scatter){
- var pos=[[.25,.3],[.75,.3],[.27,.72],[.73,.7]];
- items.forEach(function(it,k){it.hx=pos[k][0]*W;it.hy=pos[k][1]*H;if(!it.cx||scatter){it.cx=it.hx;it.cy=it.hy}
-  if(scatter){it.p.forEach(function(p){p.x=Math.random()*W;p.y=Math.random()*H})}});
- if(scatter)amb.forEach(function(p){p.x=Math.random()*W;p.y=Math.random()*H});
+function newTide(){
+ cleared=false;nextBtn.hidden=true;fx=[];
+ var chosen=pick(),fr=Math.min(3,tide);
+ S=Math.max(100,Math.min(240,Math.min(W,H)*(chosen.length>3?.27:.31)));
+ var cols=W>H?3:2,rows=W>H?2:3,slots=[];for(var r=0;r<rows;r++)for(var c=0;c<cols;c++)slots.push([(c+.5)/cols,(r+.5)/rows]);
+ shuffle(slots);
+ items=chosen.map(function(def,k){
+  var pts=sample(def.d),sl=slots[k];
+  var it={def:def,name:def.n,feat:k===0&&fr>1,c:0,got:false,glow:0,ph:Math.random()*9,sl:sl,cx:0,cy:0,hx:0,hy:0,p:[]};
+  it.p=pts.map(function(o){var a=Math.random()*6.283,r=Math.pow(Math.random(),.6);return{ox:o[0],oy:o[1],rx:Math.cos(a)*r,ry:Math.sin(a)*r,a1:Math.random()*6.28,a2:Math.random()*6.28,w1:.4+Math.random()*.8,w2:.4+Math.random()*.8,x:0,y:0}});
+  return it});
+ layout();
+ items.forEach(function(it){it.cx=it.hx;it.cy=it.hy;it.p.forEach(function(p){p.x=it.cx+p.rx*S*.7;p.y=it.cy+p.ry*S*.7})});
+ var want=ambN;amb=[];for(var i=0;i<want;i++)amb.push({x:Math.random()*W,y:Math.random()*H,vx:0,vy:0});
+ tideinfo.textContent='Tide '+tide+' · 0/'+items.length+' returned';
+ story.textContent='';lastProgress=performance.now()/1000;
+ say(tide===1?'Faint clouds drift in the dark. Hold the beam on one until it condenses.':'Tide '+tide+': rarer things this time'+(fr>1?' (a '+items[0].name+' is among them).':'.'));
 }
-function resize(){dpr=Math.min(devicePixelRatio||1,2);var r=cv.getBoundingClientRect();W=r.width;H=r.height;cv.width=W*dpr;cv.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);S=Math.min(W,H)/3.4;if(items.length)layout(false)}
+function layout(){items.forEach(function(it){it.hx=it.sl[0]*W;it.hy=(.1+it.sl[1]*.68)*H;if(!it.cx){it.cx=it.hx;it.cy=it.hy}})}
+function resize(){dpr=Math.min(devicePixelRatio||1,2);var r=cv.getBoundingClientRect();W=r.width;H=r.height;cv.width=W*dpr;cv.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);ctx.fillStyle='#050b14';ctx.fillRect(0,0,W,H);
+ if(items.length){S=Math.max(100,Math.min(240,Math.min(W,H)*(items.length>3?.27:.31)));layout()}}
 function say(s){msg.textContent=s}
-function setMode(m){mode=m;document.querySelectorAll('.modes button').forEach(function(b){b.setAttribute('aria-pressed',b.dataset.m===m)});say(m==='calm'?'Calm: a wide, patient beam.':m==='storm'?'Storm: the lost things drift. Chase them.':'Drift: the tide moves gently.')}
-function flow(x,y,k){var f=MODES[mode].flow*(reduce?.2:1);return[Math.sin(y*.011+t*.7+k)*f,Math.cos(x*.013+t*.55)*f]}
+function setMode(m){mode=m;document.querySelectorAll('.modes button').forEach(function(b){b.setAttribute('aria-pressed',b.dataset.m===m)});say(m==='calm'?'Calm: a wide, patient beam; things hold still.':m==='storm'?'Storm: a tight beam and restless things. Chase them.':'Drift: the tide moves gently.')}
+function flow(x,y){var f=MODES[mode].flow*(reduce?.2:1);return[Math.sin(y*.011+t*.7)*f,Math.cos(x*.013+t*.55)*f]}
+function beamR(){return Math.min(W,H)*.075*MODES[mode].r+14}
+// ---- audio
+var ac=null;
+function unlock(){if(!ac){try{var C=window.AudioContext||window.webkitAudioContext;if(C)ac=new C()}catch(e){}}if(ac&&ac.state==='suspended')ac.resume()}
+function chime(k){if(!ac||save.mute)return;try{var base=[392,440,494,587,659,784][k%6]*(1+.0*k),n=ac.currentTime;
+ [[1,.16],[2.01,.07],[3,.03]].forEach(function(h,i){var o=ac.createOscillator(),g=ac.createGain();o.type='sine';o.frequency.value=base*h[0];
+  g.gain.setValueAtTime(0,n+i*.01);g.gain.linearRampToValueAtTime(h[1],n+.02);g.gain.exponentialRampToValueAtTime(.0005,n+1.6);o.connect(g);g.connect(ac.destination);o.start(n);o.stop(n+1.7)});
+ var o2=ac.createOscillator(),g2=ac.createGain();o2.type='sine';o2.frequency.value=base*1.5;g2.gain.setValueAtTime(0,n+.16);g2.gain.linearRampToValueAtTime(.1,n+.19);g2.gain.exponentialRampToValueAtTime(.0005,n+1.9);o2.connect(g2);g2.connect(ac.destination);o2.start(n+.16);o2.stop(n+2)}catch(e){}}
+// ---- shelf
+function foundCount(){return Object.keys(save.found).length}
+function icon(cnv,d,on){var g=cnv.getContext('2d');cnv.width=cnv.height=128;g.clearRect(0,0,128,128);g.save();g.scale(1.28,1.28);g.lineWidth=5;g.lineCap='round';g.lineJoin='round';g.strokeStyle=on?'#f3d27a':'#35556e';g.stroke(new Path2D(d));g.restore()}
+function renderShelf(){
+ shelfBtn.textContent='Shelf '+foundCount()+'/'+TOTAL;grid.innerHTML='';
+ DEF.forEach(function(def){var f=save.found[def.n],c=document.createElement('div');c.className='card'+(f?'':' lock');
+  var cn=document.createElement('canvas');icon(cn,def.d,!!f);var tx=document.createElement('div');
+  tx.innerHTML=f?'<strong></strong> <small class="st"></small><small>Returned '+f.n+'x</small>':'<strong></strong><small>Not yet found. '+'\u2605'.repeat(def.r)+'</small>';
+  tx.querySelector('strong').textContent=f?def.n:'? ? ?';if(f)tx.querySelector('.st').textContent=def.s;
+  c.appendChild(cn);c.appendChild(tx);grid.appendChild(c)});
+}
+function toggleShelf(open){var o=open===undefined?panel.hidden:open;panel.hidden=!o;shelfBtn.setAttribute('aria-expanded',o);if(o){renderShelf();document.getElementById('closeBtn').focus()}else cv.focus()}
+// ---- game step
+function resolve(it,k){
+ it.got=true;it.c=1;var first=!save.found[it.name];
+ var f=save.found[it.name]||(save.found[it.name]={n:0,t:Date.now()});f.n++;persist();
+ chime(DEF.indexOf(it.def));fx.push({x:it.cx,y:it.cy,t:0});
+ story.innerHTML='';var b=document.createElement('b');b.textContent='Returned: the '+it.name+(first?' (new on the shelf)':'')+(it.feat?' \u2605 rare':'')+'. ';story.appendChild(b);story.appendChild(document.createTextNode(it.def.s));
+ var n=items.filter(function(x){return x.got}).length;tideinfo.textContent='Tide '+tide+' · '+n+'/'+items.length+' returned';shelfBtn.textContent='Shelf '+foundCount()+'/'+TOTAL;
+ lastProgress=performance.now()/1000;
+ if(n===items.length){cleared=true;say('The tide is clear. Everything lost here has been found.');nextBtn.hidden=false;}
+ else say((items.length-n)+' still lost.');
+}
 function step(dt){
- t+=dt*(reduce?.3:1);var M=MODES[mode],R=Math.min(W,H)*.13*M.r;
- items.forEach(function(it){
-  if(!it.got&&M.drift&&!reduce){it.cx=it.hx+Math.sin(t*.4+it.ph)*W*.08*M.drift*2;it.cy=it.hy+Math.cos(t*.33+it.ph)*H*.08*M.drift*2}
-  var near=0,tot=it.p.length;
-  it.p.forEach(function(p){
-   var tx=it.cx+p.ox*S/50,ty=it.cy+p.oy*S/50,dx=tx-p.x,dy=ty-p.y,pull=0;
-   if(it.got)pull=.12;else if(beam.on){var bd=Math.hypot(beam.x-p.x,beam.y-p.y),bt=Math.hypot(beam.x-tx,beam.y-ty);if(bt<R*1.15&&bd<R*1.6)pull=.1*(1-Math.min(1,bd/(R*1.6)))+.012}
-   var f=flow(p.x,p.y,p.k);p.vx+=f[0]*.05*(1-pull*4>0?1-pull*4:0)+dx*pull*.5;p.vy+=f[1]*.05*(1-pull*4>0?1-pull*4:0)+dy*pull*.5;
-   p.vx*=.86;p.vy*=.86;p.x+=p.vx;p.y+=p.vy;
-   if(p.x<0)p.x+=W;if(p.x>W)p.x-=W;if(p.y<0)p.y+=H;if(p.y>H)p.y-=H;
-   if(Math.hypot(dx,dy)<S*.07)near++});
-  it.c=near/tot;
-  if(!it.got&&it.c>M.need){it.got=true;done++;it.el.classList.add('got');say('Returned: the '+it.name+'. '+(done<4?(4-done)+' still lost.':''));
-   if(done===4){won=true;say('Everything lost has been found. Move the beam to play again by pressing R.')}}
+ t+=dt*(reduce?.3:1);var M=MODES[mode],R=beamR();
+ items.forEach(function(it,k){
+  if(M.drift&&!reduce&&!it.got){it.cx=it.hx+Math.sin(t*.35+it.ph)*Math.min(W,H)*.045*M.drift*2;it.cy=it.hy+Math.cos(t*.29+it.ph)*Math.min(W,H)*.045*M.drift*2}
+  else if(!M.drift||reduce){it.cx=it.hx;it.cy=it.hy}
+  if(!it.got){
+   var d=beam.on?Math.hypot(beam.x-it.cx,beam.y-it.cy):1e9;
+   if(d<R+S*.32){it.c=Math.min(1,it.c+dt/M.hold);lastProgress=performance.now()/1000;if(it.c>=1)resolve(it,k)}
+   else it.c=Math.max(0,it.c-dt*.3);
+  }
+  it.glow=it.got?Math.min(1,it.glow+dt*1.5):0;
+  var e=it.c*it.c*(3-2*it.c),sp=(1-e)*S*.7,wa=(1-e)*S*.1*(reduce?.2:1),u=S/100,kk=it.got?.25:.05+.13*e;
+  var ps=it.p;for(var i=0;i<ps.length;i++){var p=ps[i];
+   var hx=it.cx+p.ox*u+p.rx*sp+Math.cos(t*p.w1+p.a1)*wa,hy=it.cy+p.oy*u+p.ry*sp+Math.sin(t*p.w2+p.a2)*wa;
+   p.x+=(hx-p.x)*kk;p.y+=(hy-p.y)*kk}
  });
- amb.forEach(function(p){var f=flow(p.x,p.y,0);p.vx+=f[0]*.05;p.vy+=f[1]*.05;
-  if(beam.on){var dx=p.x-beam.x,dy=p.y-beam.y,d=Math.hypot(dx,dy);if(d<R&&d>1){p.vx+=dx/d*.15;p.vy+=dy/d*.15}}
-  p.vx*=.9;p.vy*=.9;p.x+=p.vx;p.y+=p.vy;if(p.x<0)p.x+=W;if(p.x>W)p.x-=W;if(p.y<0)p.y+=H;if(p.y>H)p.y-=H});
+ var ax=beam.x,ay=beam.y,on=beam.on,R2=R*R;
+ for(var j=0;j<amb.length;j++){var p=amb[j],f=flow(p.x,p.y);p.vx+=f[0]*.05;p.vy+=f[1]*.05;
+  if(on){var dx=p.x-ax,dy=p.y-ay,dd=dx*dx+dy*dy;if(dd<R2&&dd>1){var d2=Math.sqrt(dd);p.vx+=dx/d2*.15;p.vy+=dy/d2*.15}}
+  p.vx*=.9;p.vy*=.9;p.x+=p.vx;p.y+=p.vy;if(p.x<0)p.x+=W;else if(p.x>W)p.x-=W;if(p.y<0)p.y+=H;else if(p.y>H)p.y-=H}
+ for(var q=fx.length-1;q>=0;q--){fx[q].t+=dt;if(fx[q].t>1.1)fx.splice(q,1)}
 }
 function draw(){
- var M=MODES[mode],R=Math.min(W,H)*.13*M.r;
- ctx.fillStyle='rgba(5,11,20,'+(reduce?1:.35)+')';ctx.fillRect(0,0,W,H);
- ctx.fillStyle='#2b6f93';amb.forEach(function(p){ctx.fillRect(p.x,p.y,2,2)});
+ var M=MODES[mode],R=beamR();
+ ctx.fillStyle='rgba(5,11,20,'+(reduce?1:.32)+')';ctx.fillRect(0,0,W,H);
+ ctx.fillStyle='#2b6f93';for(var j=0;j<amb.length;j++){var a=amb[j];ctx.fillRect(a.x,a.y,2,2)}
+ var u=S/100;
  items.forEach(function(it){
-  var lit=it.got?1:Math.min(1,it.c*1.6);
-  ctx.fillStyle=it.got?'#f3d27a':'rgb('+(60+lit*180|0)+','+(130+lit*80|0)+','+(170+lit*20|0)+')';
-  it.p.forEach(function(p){ctx.fillRect(p.x-1,p.y-1,2.6,2.6)});
-  if(it.got){ctx.globalAlpha=.25+.1*Math.sin(t*2);ctx.fillStyle='#f3d27a';ctx.beginPath();ctx.arc(it.cx,it.cy,S*.75,0,7);ctx.fill();ctx.globalAlpha=1}
+  var e=it.c*it.c*(3-2*it.c);
+  if(it.got){var g=ctx.createRadialGradient(it.cx,it.cy,0,it.cx,it.cy,S*.9);var al=(.28+(reduce?0:.08*Math.sin(t*2)))*it.glow;g.addColorStop(0,'rgba(243,210,122,'+al+')');g.addColorStop(1,'rgba(243,210,122,0)');ctx.fillStyle=g;ctx.beginPath();ctx.arc(it.cx,it.cy,S*.9,0,7);ctx.fill();
+   ctx.save();ctx.translate(it.cx,it.cy);ctx.scale(u,u);ctx.translate(-50,-50);ctx.lineWidth=2.4;ctx.lineCap='round';ctx.lineJoin='round';ctx.strokeStyle='rgba(255,236,170,'+.55*it.glow+')';ctx.stroke(it.def.p2||(it.def.p2=new Path2D(it.def.d)));ctx.restore()}
+  var r=it.got?243:(70+e*185|0),gg=it.got?210:(130+e*100|0),b=it.got?122:(180+e*20-e*60|0);
+  ctx.fillStyle='rgb('+r+','+gg+','+b+')';var sz=1.8+e*1.2;
+  it.p.forEach(function(p){ctx.fillRect(p.x-sz/2,p.y-sz/2,sz,sz)});
+  if(!it.got&&it.c>.01){ctx.lineWidth=3;ctx.strokeStyle='rgba(243,210,122,.9)';ctx.beginPath();ctx.arc(it.cx,it.cy,S*.62,-1.5708,-1.5708+6.283*it.c);ctx.stroke()}
  });
- if(beam.on){var g=ctx.createRadialGradient(beam.x,beam.y,0,beam.x,beam.y,R*1.6);g.addColorStop(0,'rgba(255,240,190,.4)');g.addColorStop(1,'rgba(255,240,190,0)');ctx.fillStyle=g;ctx.beginPath();ctx.arc(beam.x,beam.y,R*1.6,0,7);ctx.fill()}
+ var now=performance.now()/1000;
+ if(!cleared&&now-lastProgress>14){var h=items.filter(function(x){return !x.got})[0];if(h){var pr=(Math.sin(now*3)+1)/2;ctx.strokeStyle='rgba(243,210,122,'+(.15+.35*pr)+')';ctx.lineWidth=2;ctx.setLineDash([5,7]);ctx.beginPath();ctx.arc(h.cx,h.cy,S*(.7+(reduce?0:.06*pr)),0,7);ctx.stroke();ctx.setLineDash([])}}
+ fx.forEach(function(f){var k=f.t/1.1;ctx.strokeStyle='rgba(255,240,190,'+(1-k)+')';ctx.lineWidth=3;ctx.beginPath();ctx.arc(f.x,f.y,S*.3+S*.8*k,0,7);ctx.stroke()});
+ if(beam.on){var g2=ctx.createRadialGradient(beam.x,beam.y,0,beam.x,beam.y,R*1.4);g2.addColorStop(0,'rgba(255,240,190,.32)');g2.addColorStop(1,'rgba(255,240,190,0)');ctx.fillStyle=g2;ctx.beginPath();ctx.arc(beam.x,beam.y,R*1.4,0,7);ctx.fill();
+  ctx.strokeStyle='rgba(255,240,190,.55)';ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(beam.x,beam.y,R,0,7);ctx.stroke()}
 }
-var last=0;function loop(ts){var dt=Math.min(.05,(ts-last)/1000||.016);last=ts;step(dt);draw();requestAnimationFrame(loop)}
+var last=0,frames=0,fpsT=0,fpsN=0;
+function loop(ts){var raw=(ts-last)||16.7;last=ts;var dt=Math.min(.05,raw/1000);
+ step(dt);draw();
+ ema=ema*.95+Math.min(raw,100)*.05;fpsN++;fpsT+=raw;if(fpsT>=1000){fps=fpsN*1000/fpsT;fpsN=0;fpsT=0}
+ if(guard){if(ema>24)slow++;else slow=Math.max(0,slow-1);
+  if(slow>60&&amb.length>150){amb.length=Math.max(150,Math.floor(amb.length*.75));slow=0;ema=16.7}}
+ requestAnimationFrame(loop)}
 function pt(e){var r=cv.getBoundingClientRect();beam.x=e.clientX-r.left;beam.y=e.clientY-r.top;beam.on=true}
-cv.addEventListener('pointermove',function(e){pt(e)});
-cv.addEventListener('pointerdown',function(e){pt(e);cv.focus();try{cv.setPointerCapture(e.pointerId)}catch(_){}});
+cv.addEventListener('pointermove',pt);
+cv.addEventListener('pointerdown',function(e){unlock();pt(e);cv.focus();try{cv.setPointerCapture(e.pointerId)}catch(_){}});
 cv.addEventListener('pointerleave',function(e){if(e.pointerType==='mouse')beam.on=false});
 cv.addEventListener('pointerup',function(e){if(e.pointerType!=='mouse')beam.on=false});
-cv.addEventListener('keydown',function(e){var s=24;if(!beam.on){beam.x=W/2;beam.y=H/2;beam.on=true}
+cv.addEventListener('pointercancel',function(){beam.on=false});
+cv.addEventListener('keydown',function(e){unlock();var s=24;if(!beam.on){beam.x=W/2;beam.y=H/2;beam.on=true}
  if(e.key==='ArrowLeft')beam.x-=s;else if(e.key==='ArrowRight')beam.x+=s;else if(e.key==='ArrowUp')beam.y-=s;else if(e.key==='ArrowDown')beam.y+=s;
  else if(e.key==='1')setMode('calm');else if(e.key==='2')setMode('drift');else if(e.key==='3')setMode('storm');
- else if(e.key==='r'||e.key==='R'){done=0;won=false;init();return}else return;
+ else if(e.key==='s'||e.key==='S'){toggleShelf(true);e.preventDefault();return}
+ else if((e.key==='n'||e.key==='N'||e.key==='Enter')&&cleared){nextTide();e.preventDefault();return}
+ else if(e.key==='r'||e.key==='R'){newTide();return}else return;
  beam.x=Math.max(0,Math.min(W,beam.x));beam.y=Math.max(0,Math.min(H,beam.y));e.preventDefault()});
-document.querySelectorAll('.modes button').forEach(function(b){b.addEventListener('click',function(){setMode(b.dataset.m)})});
+function nextTide(){tide++;save.tide=tide;persist();newTide();cv.focus()}
+nextBtn.addEventListener('click',function(){unlock();nextTide()});
+document.querySelectorAll('.modes button').forEach(function(b){b.addEventListener('click',function(){unlock();setMode(b.dataset.m)})});
+shelfBtn.addEventListener('click',function(){unlock();toggleShelf()});
+document.getElementById('closeBtn').addEventListener('click',function(){toggleShelf(false)});
+document.getElementById('clearBtn').addEventListener('click',function(){save.found={};save.tide=1;tide=1;persist();renderShelf();newTide()});
+panel.addEventListener('keydown',function(e){if(e.key==='Escape')toggleShelf(false)});
+function setMute(m){save.mute=m;persist();muteBtn.setAttribute('aria-pressed',m);muteBtn.textContent=m?'Sound off':'Sound on'}
+muteBtn.addEventListener('click',function(){unlock();setMute(!save.mute);if(!save.mute)chime(0)});
+setMute(save.mute);
 addEventListener('resize',resize);
-resize();init();requestAnimationFrame(loop);
+window.__tide=function(){return{tide:tide,mode:mode,cleared:cleared,fps:fps,amb:amb.length,reduce:reduce,beamR:beamR(),S:S,found:foundCount(),items:items.map(function(i){return{n:i.name,x:i.cx,y:i.cy,c:i.c,got:i.got}})}};
+resize();newTide();renderShelf();requestAnimationFrame(loop);
 })();
 </script>
 </body>
